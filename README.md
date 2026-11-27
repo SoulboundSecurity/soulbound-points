@@ -44,6 +44,7 @@ when you need to confirm real-world behavior on an EIP-712 claim flow.
 - [Deployment](#deployment)
 - [Verification](#verification)
 - [Audit surface](#audit-surface)
+- [Security review](#security-review)
 
 ---
 
@@ -240,7 +241,9 @@ Three distinct concerns, three distinct keys:
 Critically: **the minter key does NOT need to be a protocol admin key.** It
 signs messages off-chain. It never touches user funds, never calls the
 contract, never has on-chain privilege beyond being the designated signer
-recognized by the contract's signature check.
+recognized by the contract's signature check. That signature is the
+issuer's authority over issuance, so the key is hot because it must sign
+on request, and held as what it is: the issuer's key.
 
 Role administration follows appointment semantics: the controller
 administers both roles, and administrative authority never travels with the
@@ -469,6 +472,43 @@ Areas that warrant the most attention during a review:
   signing messages, which has no corresponding on-chain function.
 
 No upgradeability, no proxy, no delegatecall. What you deploy is what runs.
+
+## Security review
+
+This repository is reviewed adversarially and the whole record is public
+in [`audits/`](audits/): every finding, its severity, what we did about
+it, and where we were wrong. From 2026-11-27 the review is run on
+sbs-engage, Soulbound Security's productized review harness, which runs
+on Claude Mythos under Anthropic's CVP approval. Its report and its full
+Markdown record are published as it produced them, under the filenames
+it gives them.
+
+| Date | Review | Outcome |
+| --- | --- | --- |
+| [2026-10-11](audits/2026-10-11-internal-adversarial-review.md) | Engineering adversarial review | 1 Low, documentation only (allowance guidance), fixed in the same revision |
+| [2026-11-27](audits/soulbound-points_review.md) | **Audit on sbs-engage**, conducted blind to platform context ([`soulbound-points_review.pdf`](audits/soulbound-points_review.pdf), [`soulbound-points_review.md`](audits/soulbound-points_review.md)) | 3 raised. 1 rejected as the design working as intended, with the documents corrected so they say so; 1 Low fixed and closed on retest; 1 Low open |
+
+The 2026-11-27 audit's findings and what was done with each:
+
+| ID | Finding | Severity | Disposition |
+| --- | --- | --- | --- |
+| H-1 | `claimPoints` mints whatever cumulative amount the minter signs, with no ceiling per claim, per period or on supply | Raised as High | Not a finding: this is the mechanic. The minter is the issuer and the amount is the issuer's ledger (see [the trust model](#the-trust-model-the-minter-is-the-issuer)). Rejected with that reason, which the report prints beside it |
+| L-1 | The README described a compromised or over-signing minter as bounded, and rotation as leaving no residual exposure, where the contract bounds only who can receive a mint and when | Low | Fixed in `f33e1d1`: the trust model is stated and the passages corrected. Closed on retest |
+| L-2 | `transferController` is one step with no acceptance, so one wrong address permanently removes the ability to rotate the minter | Low | Open. Before any handover, confirm the new controller can transact on this chain |
+
+The audit and its retest were sbs-engage runs, both on 2026-11-27:
+
+| sbs-engage run | Revision | Read | Result |
+| --- | --- | --- | --- |
+| Audit | `6fc4b3e` | The whole repository, in seven sections | Three raised: one High, two Low |
+| Retest 1 | `f33e1d1` | L-1 | Closed. L-2 stands as reported |
+
+`soulbound-points_review.pdf` and `soulbound-points_review.md` are the
+harness's report and record after the last of these.
+
+The 2026-10-11 entry describes a compromised minter as bounded per user.
+That wording predates this audit. The trust model above is the current
+statement: the bound is on who and when, not on the amount.
 
 ---
 
