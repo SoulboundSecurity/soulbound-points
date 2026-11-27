@@ -69,6 +69,34 @@ ERC-20 integration. There are **no transfer restrictions** of any kind on
 post-claim balances. The "soulbound" in the name refers to the claim gate,
 not the post-claim token behavior.
 
+### The trust model: the minter is the issuer
+
+SBP is the on-chain half of a hybrid mechanic. The issuer keeps the rewards
+ledger off chain: what each account has earned, at what rate, under what
+multipliers. The contract is where a balance from that ledger is settled
+into a token. The `cumulativeAmount` in a claim is the ledger's total for
+that user, and the minter's signature is the issuer saying so.
+
+The contract does not second-guess the amount, and it is not meant to.
+There is no ceiling per claim, per period or on total supply. A rewards
+program's earning rates and claim sizes are the issuer's to set, a member
+may claim any accumulated balance at once, and a cap written into immutable
+code would be a cap on the program.
+
+What the contract enforces is everything around the amount: that supply
+comes into existence only through a claim, only for an address that holds
+an identity token, only after that address has done something on the
+backing protocol since its last claim, never twice for the same approval,
+and that nobody, the issuer included, can take a balance back afterwards.
+
+This mirrors the hybrid custody model of the SoulBound Protocol, where an
+operator key bridges off-chain validation to on-chain settlement and is
+trusted for what it authorizes
+([Role and Trust Model](https://github.com/SoulboundSecurity/sbf-protocol/blob/master/docs/PROTOCOL_SPEC.md#7-role-and-trust-model)).
+The minter is to issuance what the operator is to redemption: the key that
+speaks for the off-chain side. Whoever holds it can issue. The contract
+limits where and when, never how much.
+
 ## What this is not
 
 SBP is **not**:
@@ -85,7 +113,10 @@ SBP is **not**:
 ## Why it matters — the four guarantees
 
 The contract enforces four properties that together make SBP a faithful
-signal of protocol activity, independent of whether you trust the issuer:
+signal of protocol activity. They bound where, when and how often supply
+can come into existence, and what can be done to it afterwards. They do not
+bound the amount in a claim: that is the issuer's ledger (see
+[the trust model](#the-trust-model-the-minter-is-the-issuer)).
 
 ### 1. No unearned supply
 
@@ -97,7 +128,8 @@ appears exactly twice: the internal helper definition and one callsite inside
 
 A compromised minter key cannot mint to arbitrary addresses outside the
 claim flow — it can only sign approvals that still require the target user
-to hold an SBT and have an advanced nonce.
+to hold an SBT and have an advanced nonce. The amount in such an approval
+is whatever the key signs.
 
 ### 2. Proof of protocol usage
 
@@ -119,9 +151,13 @@ this user has earned to date — not a delta. The contract stores
 the difference. A replay of an old signature can never mint more, because
 the old cumulative is already ≤ the current stored total (`NothingToClaim`).
 
-This means a buggy or compromised backend that over-signs cannot double-mint.
-The worst a forward-progress bug can do is skip a claim that the user later
-recovers with any valid signature carrying their true cumulative.
+This means an approval can never mint twice: a replayed or duplicated
+signature finds its total already claimed. It says nothing about the size
+of a fresh approval. A backend that signs a total larger than the user
+earned mints the difference, and minted supply is permanent. Getting the
+total right is the issuer's job: sign the contract's own `totalClaimed`
+for the user plus the pending balance your ledger holds for them, computed
+fresh for every request and never cached.
 
 ### 4. No admin control over balances
 
@@ -216,13 +252,21 @@ If the minter key is compromised:
 - The attacker can sign arbitrary `ClaimApproval` messages
 - But they can only authorize claims for addresses **that currently hold an
   SBT** and **whose SBT nonce has advanced since their last claim**
-- They cannot backfill history: the cumulative-amount monotonic rule means
-  signed approvals only ever add to a user's total, never issue new tokens
-  to unrelated addresses
+- For those addresses the amount is theirs to choose. The minter is the
+  issuer, and a stolen minter key is a stolen issuer
+- They cannot replay: an approval already claimed can never mint again
 - The controller rotates the minter, which instantly invalidates every
-  signature the old key ever produced: `claimPoints` verifies against the
-  current `minter`, so rotation is a clean kill switch on a compromised
-  signer, with no residual exposure window
+  approval the old key produced that has not yet been submitted:
+  `claimPoints` verifies against the current `minter`, so rotation is a
+  clean kill switch on a compromised signer from that block on
+- Rotation ends the exposure; it does not undo it. Supply already minted
+  is permanent. There is no burn and no clawback, by design: the same
+  property that stops the issuer taking points back from a holder
+
+So the minter key carries the issuer's full authority over issuance. Hold
+it accordingly: isolated from every other key, rotatable, behind a signer
+that computes each total from the ledger and the chain, with whatever
+limits and monitoring your program wants in the signing service.
 
 If the controller key is compromised: the attacker can rotate the minter
 to themselves. They still face every other gate. Mitigation is a multisig
@@ -408,7 +452,9 @@ Areas that warrant the most attention during a review:
 
 - `claimPoints` — the entire trust boundary lives here. The ordering of
   the five gates matters: each gate short-circuits before the next to
-  minimize gas on failure paths.
+  minimize gas on failure paths. The amount is not one of the gates: it is
+  the issuer's, by design (see
+  [the trust model](#the-trust-model-the-minter-is-the-issuer)).
 - `_recoverSigner` — custom signature recovery. Verify the s-value range
   check against EIP-2 (`0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0`)
   and the v-value check (`27` or `28` only).
