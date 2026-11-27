@@ -20,10 +20,13 @@ Arbitrum One:
 | Arbitrum One | [`0x559677B6F22f5Ab32D8a185836be25Deb725B274`](https://arbiscan.io/address/0x559677B6F22f5Ab32D8a185836be25Deb725B274) |
 
 No proxy, no upgrade path, no initializer — the deployed bytecode is final
-and corresponds to the source in this repo. The Arbiscan page exposes the
-verified source and the constructor arguments; anyone can reproduce the
-bytecode from this repo and confirm byte-equality against the on-chain
-runtime.
+and corresponds to the source in this repo at commit `660d132`. The
+Arbiscan page exposes the verified source and the constructor arguments;
+anyone can check out that commit, reproduce the bytecode and confirm
+byte-equality against the on-chain runtime. The head of this repo differs
+from it in one respect, for new deployments: the controller role is handed
+over in two steps (nominate, then accept), so a wrong address cannot strand
+it. The deployed instance keeps the one-step transfer.
 
 Treat this deployment as the reference interpretation of the design. Fork
 the repo for your own chain/SBT pairing, but consult the reference address
@@ -223,7 +226,7 @@ ClaimApproval(address user, uint256 cumulativeAmount, uint256 sbtNonce, uint256 
 | Forged SBT claim | `NoSBT` revert if user doesn't currently hold an SBT |
 | Nonce desync | `NonceMismatch` revert if signed nonce differs from live on-chain nonce |
 | Unauthorized minter rotation | Only the `controller` can call `setMinter` |
-| Unauthorized controller transfer | Only the current `controller` can transfer the role |
+| Unauthorized controller transfer | Only the current `controller` can nominate a successor, and the role moves only when the nominee calls `acceptController` |
 | Zero-address writes | `InvalidAddress` revert on any administrative zero-address |
 | Allowance race (approve-attack) | Standard ERC-20 `approve` (no `increaseAllowance` — the surface is deliberately minimal). Integrations mitigate by setting an allowance to zero before setting a new value, or by granting an infinite allowance, which `transferFrom` supports without decrementing at `type(uint256).max` |
 | Integer overflow | Solidity 0.8+ checked arithmetic throughout; `unchecked` blocks used only where proven safe |
@@ -378,10 +381,14 @@ forge create \
 2. **Confirm `minter()`** returns the EOA that will sign off-chain. Never the
    deployer EOA.
 3. **Confirm `controller()`** returns the multisig address, not the deployer.
-   If you deployed from a hot EOA, transfer controller immediately:
+   If you deployed from a hot EOA, hand the role over immediately. It takes
+   two steps: the deployer nominates, then the multisig accepts. Until it
+   accepts, the deployer is still the controller, so a wrong address costs
+   nothing but a second nomination:
    ```bash
    cast send $SBP_ADDRESS "transferController(address)" $MULTISIG_ADDRESS \
      --rpc-url $RPC_URL --private-key $DEPLOYER_KEY
+   # then, from the multisig: acceptController()
    ```
 4. **Burn the deployer key** once controller is transferred and the deployer
    has no further role. The deployer retains zero privilege after the
@@ -468,6 +475,8 @@ Areas that warrant the most attention during a review:
   contract is safe against cross-chain replay if you happen to deploy to
   the same address on multiple chains.
 - Role modifiers — `onlyController` on `setMinter` and `transferController`.
+  `transferController` only nominates; `acceptController` moves the role and
+  is callable by the nominee alone.
   No `onlyMinter` modifier exists on-chain; the minter's only power is
   signing messages, which has no corresponding on-chain function.
 

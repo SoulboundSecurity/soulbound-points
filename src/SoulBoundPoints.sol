@@ -35,6 +35,7 @@ contract SoulBoundPoints {
 
     address public minter;
     address public controller;
+    address public pendingController;
     ISoulBoundToken public immutable sbt;
 
     bytes32 private immutable DOMAIN_SEPARATOR;
@@ -164,9 +165,15 @@ contract SoulBoundPoints {
     }
 
     function transferController(address _newController) external onlyController validAddress(_newController) {
+        pendingController = _newController;
+    }
+
+    function acceptController() external {
+        if (msg.sender != pendingController) revert UnauthorizedAccess();
         address old = controller;
-        controller = _newController;
-        emit ControllerTransferred(old, _newController);
+        controller = msg.sender;
+        pendingController = address(0);
+        emit ControllerTransferred(old, msg.sender);
     }
 
     function _transfer(address from, address to, uint256 amount) internal returns (bool) {
