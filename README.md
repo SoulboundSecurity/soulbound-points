@@ -495,7 +495,7 @@ it gives them.
 | Date | Review | Outcome |
 | --- | --- | --- |
 | [2026-10-11](audits/2026-10-11-internal-adversarial-review.md) | Engineering adversarial review | 1 Low, documentation only (allowance guidance), fixed in the same revision |
-| [2026-11-27](audits/soulbound-points_review.md) | **Audit on sbs-engage**, conducted blind to platform context ([`soulbound-points_review.pdf`](audits/soulbound-points_review.pdf), [`soulbound-points_review.md`](audits/soulbound-points_review.md)) | 3 raised. 1 rejected as the design working as intended, with the documents corrected so they say so; 1 Low fixed and closed on retest; 1 Low open |
+| [2026-11-27](audits/soulbound-points_review.md) | **Audit on sbs-engage**, conducted blind to platform context ([`soulbound-points_review.pdf`](audits/soulbound-points_review.pdf), [`soulbound-points_review.md`](audits/soulbound-points_review.md)) | 3 raised. 1 rejected as the design working as intended, with the documents corrected so they say so; 2 Low fixed, each closed on retest. Nothing open |
 
 The 2026-11-27 audit's findings and what was done with each:
 
@@ -503,14 +503,15 @@ The 2026-11-27 audit's findings and what was done with each:
 | --- | --- | --- | --- |
 | H-1 | `claimPoints` mints whatever cumulative amount the minter signs, with no ceiling per claim, per period or on supply | Raised as High | Not a finding: this is the mechanic. The minter is the issuer and the amount is the issuer's ledger (see [the trust model](#the-trust-model-the-minter-is-the-issuer)). Rejected with that reason, which the report prints beside it |
 | L-1 | The README described a compromised or over-signing minter as bounded, and rotation as leaving no residual exposure, where the contract bounds only who can receive a mint and when | Low | Fixed in `f33e1d1`: the trust model is stated and the passages corrected. Closed on retest |
-| L-2 | `transferController` is one step with no acceptance, so one wrong address permanently removes the ability to rotate the minter | Low | Open. Before any handover, confirm the new controller can transact on this chain |
+| L-2 | `transferController` is one step with no acceptance, so one wrong address permanently removes the ability to rotate the minter | Low | Fixed in `ae32218`: the handover is two steps, nominate then accept. Closed on retest; guarded by a test. The deployed instance (source at `660d132`) keeps the one-step transfer, which is accepted there: confirm a successor can transact on the chain before any handover |
 
-The audit and its retest were sbs-engage runs, both on 2026-11-27:
+The audit and its retests were sbs-engage runs, all on 2026-11-27:
 
 | sbs-engage run | Revision | Read | Result |
 | --- | --- | --- | --- |
 | Audit | `6fc4b3e` | The whole repository, in seven sections | Three raised: one High, two Low |
 | Retest 1 | `f33e1d1` | L-1 | Closed. L-2 stands as reported |
+| Retest 2 | `ae32218` | L-2 | Closed. Nothing open |
 
 `soulbound-points_review.pdf` and `soulbound-points_review.md` are the
 harness's report and record after the last of these.

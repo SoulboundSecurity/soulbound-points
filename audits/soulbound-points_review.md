@@ -2,29 +2,29 @@
 
 Soulbound Security Ltd. 27 November 2026. Public.
 
-Reviewed: `soulbound-points` at `f33e1d107a56` (7 tracked files).
-Follow-up to run `20261127-1747-6fc4b3e`.
+Reviewed: `soulbound-points` at `ae32218c7ff4` (9 tracked files).
+Follow-up to run `20261127-1814-f33e1d1`.
 
-**1 Low across 7 sections. Overall: Holds up.**
+**no findings that count across 7 sections. Overall: Holds up.**
 
 Lenses not applied: data (The system keeps no off-chain data store, logs or error responses. All state is public on-chain ERC-20 and claim state, so the privacy lens has nothing separate to read. The on-chain state and events are covered by Crown Jewels and Inputs.).
 
 ## Scope and method
 
-- The system is a single hand-written token contract with no proxy or libraries, and a canonical immutable instance is said to be live on Arbitrum One.
-- The review followed the only mint path from signed approval to minted balance, along with ordinary transfers, approvals and the role setters.
-- Three parties sit outside the repository: the backend that holds the signing key and decides each user's total, the identity contract that decides who may claim, and the controller that can replace the signer.
-- An attacker would want the signing key, or the controller key that can install a signer they hold, to mint unbounded points to an address they control.
-- Checks examined included signature validation, expiry, nonce sequencing, the identity contract's answers, constructor inputs, build settings and the effect of signer replacement on unspent approvals.
-- The live instance's role addresses, constructor arguments and bytecode match could not be established from the repository, so they were treated as unverified.
-- No tests, scripts or pipeline exist, so every control was judged from the contract source alone.
+- The system is a single hand-written points token deployed once on Arbitrum One, with no proxy and no upgrade path, so the live instance cannot change.
+- The review followed the only path that creates supply: a user claim backed by a server signature, an enrolled identity token and a fresh nonce, plus the transfer path that moves minted value.
+- Role checks were examined for the signing role, which approves claims, and the administrative role, which replaces the signer and now hands itself over in two steps.
+- Three parties sit outside the repository: the backend that holds the signing key and decides totals, the identity contract that decides who may claim, and the administrative holder, recommended to be a multisig.
+- An attacker would want the signing key, or the administrative key that can install a signer they control, to mint unbounded points to an address they hold.
+- Build settings, deployment guidance, ordering and front-running, input handling and the review record were also checked against the documents.
+- Live role addresses and the identity contract's internal behaviour were out of scope, because neither is held in the repository and neither can be established from it.
 
-Soulbound Security retested one finding from an earlier review of a points token contract and re-read the contract's mint, access, key, input, deployment and operations paths. Overall: Holds up. The one finding from the baseline, a documentation mismatch about signer replacement, is now closed. One Low finding remains open across seven sections. The controller role, which alone can replace the signer, moves to a new address in one step with no confirmation, so a single wrong address would remove that safeguard for good. The live contract cannot be changed, so confirm the controller address can transact before any handover, and plan the two-step handover in any successor. Separately, the signer's authority has no on-chain ceiling, so key custody and signing-service checks carry the real protection. No tests exist for any control.
+This was a retest of one earlier finding in the SoulBound Points token, which lets users claim points against a total signed by a backend server. Reviewers re-read the changed code and left the rest as reported. Overall: Holds up. No finding remains open, and all seven sections hold up. The earlier finding, a one-step handover of the administrative role that one mistyped address could have made permanent, is closed. The handover now completes only when the nominee accepts. The deployed instance cannot be altered, so the first task is to confirm which source it runs and that the signing and administrative roles sit on separate, well-protected keys. The contract sets no ceiling on what one signature can mint, so key custody remains the main control.
 
 | Section | Band | Critical | High | Medium | Low | Info |
 | --- | --- | --- | --- | --- | --- | --- |
 | Crown Jewels: earn, sign, claim and mint | Holds up | 0 | 0 | 0 | 0 | 0 |
-| Identity and access: signatures, roles and eligibility gates | Holds up | 0 | 0 | 0 | 1 | 0 |
+| Identity and access: signatures, roles and eligibility gates | Holds up | 0 | 0 | 0 | 0 | 0 |
 | Secrets and signing: minter and controller key custody | Holds up | 0 | 0 | 0 | 0 | 0 |
 | Inputs and boundaries: claim parameters, signature parsing and SBT returns | Holds up | 0 | 0 | 0 | 0 | 0 |
 | Build, deploy and dependencies: reproducible bytecode and role assignment | Holds up | 0 | 0 | 0 | 0 | 0 |
@@ -37,36 +37,12 @@ Soulbound Security retested one finding from an earlier review of a points token
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-11-27 | 6fc4b3e | Holds up | 0 | 0 | 0 | 2 | 0 | baseline |
 | 2026-11-27 | f33e1d1 | Holds up | 0 | 0 | 0 | 1 | 0 | 1 closed, 1 persist, 0 new |
+| 2026-11-27 | ae32218 | Holds up | 0 | 0 | 0 | 0 | 0 | 1 closed, 0 persist, 0 new |
 
 ## Findings and dispositions
 
 | ID | Finding | Severity | Section | Disposition |
 | --- | --- | --- | --- | --- |
-| L-2 | transferController is one-step with no acceptance, so one wrong non-zero address permanently removes the ability to rotate the minter | Low | Identity and access: signatures, roles and eligibility gates | confirmed |
-
-## Identity and access: signatures, roles and eligibility gates
-
-The checks that identify callers are implemented correctly. Every mint needs a signature from the current signer, bound to the chain and the contract. Both role setters are gated on the controller, and no role can touch a holder's balance. Replay of a consumed approval fails, and rotating the signer kills every unspent approval. The weaknesses are in what the roles can do, not in how they are checked. The signer's authority has no ceiling: one signature mints any amount to any eligible address, and one extreme signature ends minting for everyone, permanently. Rotation revokes unspent approvals only and cannot recall supply, yet the README calls it a clean kill switch with no residual exposure window. The controller role moves in one step with no acceptance, so one wrong address permanently removes the only revocation mechanism. Nothing stops one key holding both roles. No test protects any of these controls. The live instance's signer, controller and identity contract addresses are unestablished, and the deployed code cannot be changed, so every code fix applies to a fork or successor only.
-
-### L-2 · transferController is one-step with no acceptance, so one wrong non-zero address permanently removes the ability to rotate the minter
-
-**Low** · hardening · traced · `src/SoulBoundPoints.sol:166` · SBP-0003 · B3
-
-Who sees this: privileged. Flows: Controller change, Deployment, Minter rotation after compromise.
-
-Who notices: The controller operator, by mistake. All holders and users are harmed, because the only revocation mechanism for the signer is lost.
-
-transferController (src/SoulBoundPoints.sol:166) runs onlyController (lines 65-68) and validAddress (lines 70-73), then overwrites controller at line 168 and emits at line 169. The new address is never required to act. From that block, onlyController at line 66 reverts for every caller that is not the new address. setMinter (line 160) and transferController (line 166) are the only gated functions and both become uncallable. No other function writes controller (the only writes are lines 82 and 168).
-
-**Impact.** The property that the signer can be revoked stops holding, permanently, in a contract that cannot be upgraded. The current minter key becomes irrevocable: if it is later stolen, or already is, the uncapped mint authority can never be withdrawn. A routine key rotation is also impossible from then on.
-
-**Suggested change.** In a fork or successor, make the transfer two-step: transferController records a pending controller, and the role changes only when the pending address calls an accept function. For the deployed instance the only mitigation is procedure (verify the target can transact on this chain before the call), which is unverified.
-
-**Closed when.** Closed when the stored controller changes only after the nominated address calls an accept function, and a test shows that nominating an address which never accepts leaves the controller unchanged and able to call setMinter.
-
-**Hardening (optional).** State in the README checklist that the target must first prove it can send a transaction on the target chain.
-
-Claims: CL-49
 
 ## Observations
 
@@ -306,7 +282,7 @@ A reviewer's note about code another lens owns. Shown to the merge; listed here 
 | CL-46 | Rejects any v other than 27 or 28 | README.md, Security features; Audit surface | no finding |
 | CL-47 | ecrecover returning the zero address is treated as an invalid signature | README.md, Security features | no finding |
 | CL-48 | Signature length is strictly 65 bytes; mismatched length reverts | README.md, Security features | no finding |
-| CL-49 | Only the controller can call setMinter; only the current controller can transfer the controller role [absolute] | README.md, Security features; Audit surface | see L-2 |
+| CL-49 | Only the controller can call setMinter; only the current controller can transfer the controller role [absolute] | README.md, Security features; Audit surface | no finding |
 | CL-50 | InvalidAddress revert on any administrative zero-address write | README.md, Security features | no finding |
 | CL-51 | Role administration follows appointment semantics: the controller administers both roles, and administrative authority never travels with the role it administers; rotating the minter grants the new signer no administrative power [absolute] | README.md, Key separation and role model | no finding |
 | CL-52 | The minter key never touches user funds, never calls the contract, and has no on-chain privilege beyond being the designated signer; no onlyMinter modifier exists [absolute] | README.md, Key separation and role model; Audit surface | no finding |
@@ -329,9 +305,9 @@ A reviewer's note about code another lens owns. Shown to the merge; listed here 
 
 ## Verdict
 
-1 Low across 7 sections. Overall: Holds up.
+no findings that count across 7 sections. Overall: Holds up.
 
-Findings reflect the codebase at soulbound-points f33e1d1 and were not validated against a running system.
+Findings reflect the codebase at soulbound-points ae32218 and were not validated against a running system.
 
 ## Remediation record
 
@@ -342,6 +318,12 @@ Findings closed at each run, oldest first. A finding still open is above and is 
 | Finding | Was | What it was | What is there now |
 | --- | --- | --- | --- |
 | L-1 · SBP-0002 | Low | README says minter rotation leaves no residual exposure and that over-signing is bounded, while the code mints an over-signed amount in full and rotation recalls nothing | Every README statement the finding named is corrected at f33e1d1 and now matches the code: rotation invalidates only approvals not yet submitted and does not undo minted supply (README.md:258-264, against src/SoulBoundPoints.sol:113 and 160-164), and a fresh over-signed total mints the difference in full (README.md:154-160, against src/SoulBoundPoints.sol:117-120). The phrases "no residual exposure window", "cannot double-mint", "cannot backfill history" and "independent of whether you trust the issuer" are gone; README.md:115-119, 131-132 and 255-256 state that the amount is whatever the minter key signs. Reviewer's notes: No contract change; src/SoulBoundPoints.sol is identical to the baseline, so the unbounded mint at line 117 is as before and is now documented as intended (README.md:72-98). Left over, none of it named in the finding: (1) audits/2026-10-11-internal-adversarial-review.md:49-52 still says minter compromise is "bounded per-user" and that rotation "invalidates every signature the old key ever produced". This is the wording the README has just dropped; the commit message says the audit record follows in a later revision. (2) README.md:237 still recommends a hot EOA for the minter, and README.md:240-243 still says the key has no on-chain privilege beyond being the designated signer, while README.md:266-269 now says it carries the issuer's full authority over issuance. The two passages sit a few lines apart and pull in different directions; README.md:338 says "cold-ish". (3) README.md:142-144 is unchanged; it is accurate about the recipient (src/SoulBoundPoints.sol:101-105) and the amount caveat now sits in the section preface at README.md:115-119. No test exists in the repository, and none could guard a document correction. No regression test guards the fix. |
+
+### 2026-11-27 (ae32218), since f33e1d1
+
+| Finding | Was | What it was | What is there now |
+| --- | --- | --- | --- |
+| L-2 · SBP-0003 | Low | transferController is one-step with no acceptance, so one wrong non-zero address permanently removes the ability to rotate the minter | transferController now writes only pendingController (src/SoulBoundPoints.sol:168), so a wrong non-zero address leaves controller unchanged and setMinter (line 161) and a fresh nomination still pass onlyController (line 67). controller is written only in the constructor (line 83) and in acceptController (line 174), which reverts unless the caller is the nominee (line 172), so the role can only move to an address that has transacted on this chain. (src/SoulBoundPoints.sol:168 (nomination only); src/SoulBoundPoints.sol:172-174 (role moves on the nominee's own call)) Reviewer's notes: Both reported paths (the main one and secrets#4) are the same call and both stop at line 168. Verdict is for the source at ae32218 only. README.md:23-29 states that the deployed Arbitrum One instance is the bytecode of commit 660d132, is immutable and keeps the one-step transfer: the fix does not reach it, and the operational control stated there (confirm the successor can transact before any handover) is the only protection for that instance. The on-chain bytecode was not checked: no network access. Guarded by test/SoulBoundPoints.t.sol:24-29 and 53-60: with the fix reverted the file does not compile (acceptController and pendingController are absent) and the one-step behaviour fails the require at line 26. The tests were read, not run, and the repository holds no CI configuration that runs them. Left over: README.md:506 and README.md:494 still record L-2 as open. transferController emits no event on nomination, so a pending nominee is visible only by reading pendingController. A nomination never expires and cannot be cleared to zero (validAddress, line 72): it stays acceptable until the controller overwrites it with another address, so a stale nominee should be replaced, for example by the controller nominating itself. |
 
 ## Accepted, deferred and rejected
 
